@@ -1252,48 +1252,56 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         widgetState.lastUpdated = now
         widgetState.isOnline = true
 
+        func shortReset(_ ms: Double?) -> String {
+            guard let ms = ms, ms > 0 else { return "Ready" }
+            let totalMins = Int(ms / 60000)
+            let days = totalMins / (24 * 60)
+            let hrs = (totalMins % (24 * 60)) / 60
+            let mins = totalMins % 60
+            if days > 0 { return "\(days)d \(hrs)h" }
+            if hrs > 0 { return "\(hrs)h \(mins)m" }
+            return "\(mins)m"
+        }
+
+        var items: [QuotaRingItem] = []
+
         if let c5h = output.models.first(where: { $0.label == "Claude App (5h)" }) {
             let rem = c5h.remainingPercentage ?? 1.0
-            widgetState.claude5hUsedPct = max(0, min(100, (1.0 - rem) * 100.0))
+            let used = max(0, min(100, (1.0 - rem) * 100.0))
             if let ms = c5h.timeUntilResetMs, ms > 0 {
                 widgetState.claude5hResetsAt = now.addingTimeInterval(ms / 1000.0)
             } else {
                 widgetState.claude5hResetsAt = nil
             }
-            widgetState.hasClaudeData = true
+            items.append(QuotaRingItem(id: "claude5h", title: "Claude 5h", usedPct: used, resetText: shortReset(c5h.timeUntilResetMs), accent: Color(red: 0.62, green: 0.66, blue: 1.0)))
         }
         if let cWk = output.models.first(where: { $0.label == "Claude App (Weekly)" }) {
             let rem = cWk.remainingPercentage ?? 1.0
-            widgetState.claude7dUsedPct = max(0, min(100, (1.0 - rem) * 100.0))
-            if let ms = cWk.timeUntilResetMs, ms > 0 {
-                widgetState.claude7dResetsAt = now.addingTimeInterval(ms / 1000.0)
-            } else {
-                widgetState.claude7dResetsAt = nil
-            }
-        }
-
-        var rows: [OtherQuotaRow] = []
-        if let g5h = output.models.first(where: { $0.label == "Gemini 5h" }), let r = g5h.remainingPercentage {
-            let rst = (g5h.timeUntilResetMs ?? 0) > 0 ? " · \(formatShortResetTime(g5h.timeUntilResetMs!))" : ""
-            rows.append(OtherQuotaRow(id: "gem5h", label: "Gemini 5h", remainingPct: r * 100, resetText: rst, accent: Color(red: 0.42, green: 0.68, blue: 1.0)))
-        }
-        if let gWk = output.models.first(where: { $0.label == "Gemini Weekly" }), let r = gWk.remainingPercentage {
-            let rst = (gWk.timeUntilResetMs ?? 0) > 0 ? " · \(formatShortResetTime(gWk.timeUntilResetMs!))" : ""
-            rows.append(OtherQuotaRow(id: "gemwk", label: "Gemini Wk", remainingPct: r * 100, resetText: rst, accent: Color(red: 0.42, green: 0.68, blue: 1.0)))
-        }
-        if let codex5h = output.models.first(where: { $0.label == "Codex 5h" }), let r = codex5h.remainingPercentage {
-            let rst = (codex5h.timeUntilResetMs ?? 0) > 0 ? " · \(formatShortResetTime(codex5h.timeUntilResetMs!))" : ""
-            rows.append(OtherQuotaRow(id: "codex5h", label: "Codex 5h", remainingPct: r * 100, resetText: rst, accent: Color.white.opacity(0.92)))
-        }
-        if let codexWk = output.models.first(where: { $0.label == "Codex Weekly" }), let r = codexWk.remainingPercentage {
-            let rst = (codexWk.timeUntilResetMs ?? 0) > 0 ? " · \(formatShortResetTime(codexWk.timeUntilResetMs!))" : ""
-            rows.append(OtherQuotaRow(id: "codexwk", label: "Codex Wk", remainingPct: r * 100, resetText: rst, accent: Color.white.opacity(0.75)))
+            let used = max(0, min(100, (1.0 - rem) * 100.0))
+            items.append(QuotaRingItem(id: "claude7d", title: "Claude 7d", usedPct: used, resetText: shortReset(cWk.timeUntilResetMs), accent: Color(red: 0.98, green: 0.60, blue: 0.22)))
         }
         if let grok = output.models.first(where: { $0.label == "Grok Bot (Weekly)" }), let r = grok.remainingPercentage {
-            let rst = (grok.timeUntilResetMs ?? 0) > 0 ? " · \(formatShortResetTime(grok.timeUntilResetMs!))" : ""
-            rows.append(OtherQuotaRow(id: "grokwk", label: "Grok Bot", remainingPct: r * 100, resetText: rst, accent: Color(red: 0.96, green: 0.42, blue: 0.58)))
+            let used = max(0, min(100, (1.0 - r) * 100.0))
+            items.append(QuotaRingItem(id: "grokwk", title: "Grok Wk", usedPct: used, resetText: shortReset(grok.timeUntilResetMs), accent: Color(red: 0.96, green: 0.42, blue: 0.58)))
         }
-        widgetState.otherQuotas = rows
+        if let codex5h = output.models.first(where: { $0.label == "Codex 5h" }), let r = codex5h.remainingPercentage {
+            let used = max(0, min(100, (1.0 - r) * 100.0))
+            items.append(QuotaRingItem(id: "codex5h", title: "Codex 5h", usedPct: used, resetText: shortReset(codex5h.timeUntilResetMs), accent: Color(red: 0.45, green: 0.90, blue: 0.96)))
+        }
+        if let codexWk = output.models.first(where: { $0.label == "Codex Weekly" }), let r = codexWk.remainingPercentage {
+            let used = max(0, min(100, (1.0 - r) * 100.0))
+            items.append(QuotaRingItem(id: "codexwk", title: "Codex Wk", usedPct: used, resetText: shortReset(codexWk.timeUntilResetMs), accent: Color.white.opacity(0.85)))
+        }
+        if let g5h = output.models.first(where: { $0.label == "Gemini 5h" }), let r = g5h.remainingPercentage {
+            let used = max(0, min(100, (1.0 - r) * 100.0))
+            items.append(QuotaRingItem(id: "gem5h", title: "Gemini 5h", usedPct: used, resetText: shortReset(g5h.timeUntilResetMs), accent: Color(red: 0.42, green: 0.68, blue: 1.0)))
+        }
+        if let gWk = output.models.first(where: { $0.label == "Gemini Weekly" }), let r = gWk.remainingPercentage {
+            let used = max(0, min(100, (1.0 - r) * 100.0))
+            items.append(QuotaRingItem(id: "gemwk", title: "Gemini Wk", usedPct: used, resetText: shortReset(gWk.timeUntilResetMs), accent: Color(red: 0.52, green: 0.78, blue: 1.0)))
+        }
+
+        widgetState.rings = items
 
         DispatchQueue.main.async { [weak self] in
             guard let self = self, let panel = self.panel, let hosting = self.hostingView else { return }

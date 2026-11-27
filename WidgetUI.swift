@@ -35,21 +35,17 @@ enum WidgetTheme: String, CaseIterable {
     }
 }
 
-struct OtherQuotaRow: Identifiable {
+struct QuotaRingItem: Identifiable {
     let id: String
-    let label: String
-    let remainingPct: Double
+    let title: String
+    let usedPct: Double
     let resetText: String
     let accent: Color
 }
 
 final class QuotaWidgetState: ObservableObject {
-    @Published var claude5hUsedPct: Double = 0
+    @Published var rings: [QuotaRingItem] = []
     @Published var claude5hResetsAt: Date?
-    @Published var claude7dUsedPct: Double = 0
-    @Published var claude7dResetsAt: Date?
-    @Published var hasClaudeData: Bool = false
-    @Published var otherQuotas: [OtherQuotaRow] = []
     @Published var isOnline: Bool = false
     @Published var isRefreshing: Bool = false
     @Published var lastUpdated: Date = Date()
@@ -90,7 +86,6 @@ final class QuotaWidgetState: ObservableObject {
         }
     }
 
-    // MARK: - Renewal Date Calculation
     var nextRenewalDate: Date {
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: now)
@@ -136,22 +131,13 @@ final class QuotaWidgetState: ObservableObject {
         return "อีก \(days) วัน"
     }
 
-    // MARK: - Time Formatters
-    var fiveHourCountdownText: String {
-        guard let target = claude5hResetsAt else { return "--:--" }
+    var fiveHourHeaderText: String {
+        guard let target = claude5hResetsAt else { return "Claude & AI" }
         let diff = Int(target.timeIntervalSince(now))
-        if diff <= 0 { return "Ready" }
+        if diff <= 0 { return "Claude 5h Ready" }
         let h = diff / 3600
         let m = (diff % 3600) / 60
-        return String(format: "%02d:%02d", h, m)
-    }
-
-    func formatDateLine(_ date: Date?) -> String {
-        guard let date = date else { return "-" }
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "EEE, d MMM"
-        return df.string(from: date)
+        return String(format: "Reset %02d:%02d", h, m)
     }
 
     func formatTimeLine(_ date: Date?) -> String {
@@ -171,7 +157,6 @@ final class QuotaWidgetState: ObservableObject {
     }
 }
 
-// MARK: - SwiftUI Views
 struct GlassBackground: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -183,53 +168,45 @@ struct GlassBackground: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-struct UsageRingView: View {
-    let title: String
-    let usedPct: Double
-    let ringColor: Color
-    let dateLine: String
-    let timeLine: String
+struct CompactRingCell: View {
+    let item: QuotaRingItem
 
     var body: some View {
-        VStack(spacing: 7) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(1.0)
-                .foregroundColor(.white.opacity(0.75))
+        VStack(spacing: 4) {
+            Text(item.title)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundColor(.white.opacity(0.85))
+                .lineLimit(1)
 
             ZStack {
                 Circle()
-                    .stroke(Color.white.opacity(0.18), lineWidth: 8)
+                    .stroke(Color.white.opacity(0.18), lineWidth: 5.5)
                 Circle()
-                    .trim(from: 0, to: CGFloat(max(0.0, min(1.0, usedPct / 100.0))))
-                    .stroke(ringColor, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .trim(from: 0, to: CGFloat(max(0.0, min(1.0, item.usedPct / 100.0))))
+                    .stroke(item.accent, style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.easeOut(duration: 0.45), value: usedPct)
+                    .animation(.easeOut(duration: 0.45), value: item.usedPct)
 
                 VStack(spacing: -2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 1) {
-                        Text("\(Int(round(usedPct)))")
-                            .font(.system(size: 26, weight: .bold, design: .rounded))
+                    HStack(alignment: .firstTextBaseline, spacing: 0.5) {
+                        Text("\(Int(round(item.usedPct)))")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
                         Text("%")
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 8.5, weight: .semibold))
                             .foregroundColor(.white.opacity(0.85))
                     }
                     Text("used")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(0.65))
+                        .font(.system(size: 7.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.62))
                 }
             }
-            .frame(width: 88, height: 88)
+            .frame(width: 56, height: 56)
 
-            VStack(spacing: 1) {
-                Text(dateLine)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.92))
-                Text(timeLine)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundColor(.white.opacity(0.68))
-            }
+            Text(item.resetText)
+                .font(.system(size: 9, weight: .medium))
+                .foregroundColor(.white.opacity(0.68))
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
     }
@@ -242,31 +219,36 @@ struct UnifiedQuotaWidgetView: View {
     let onEditRenewal: () -> Void
     let onOpenMenu: () -> Void
 
+    private let columns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8)
+    ]
+
     var body: some View {
         let daysLeft = state.daysUntilRenewal
         let isUrgent = daysLeft <= 3
 
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             // Top Header
-            HStack(spacing: 6) {
-                let countdown = state.fiveHourCountdownText
-                Text(countdown == "Ready" ? "5h Ready" : "Reset in \(countdown)")
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+            HStack(spacing: 5) {
+                Text(state.fiveHourHeaderText)
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                     .foregroundColor(.white.opacity(0.92))
 
                 Spacer()
 
                 Button(action: onRefresh) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Circle()
                             .fill(state.isOnline ? Color(red: 0.30, green: 0.88, blue: 0.48) : Color.orange)
-                            .frame(width: 6, height: 6)
+                            .frame(width: 5.5, height: 5.5)
                         Text(state.isRefreshing ? "Sync..." : (state.isOnline ? "Online" : "Cached"))
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: 10, weight: .medium))
                             .foregroundColor(.white.opacity(0.92))
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3.5)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
                     .background(
                         Capsule()
                             .fill(Color.white.opacity(0.10))
@@ -280,132 +262,79 @@ struct UnifiedQuotaWidgetView: View {
 
                 Button(action: onTogglePin) {
                     Image(systemName: state.isPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(state.isPinned ? Color(red: 1.0, green: 0.84, blue: 0.45) : .white.opacity(0.70))
-                        .frame(width: 22, height: 22)
+                        .frame(width: 20, height: 20)
                         .background(Circle().fill(Color.white.opacity(state.isPinned ? 0.18 : 0.08)))
                 }
                 .buttonStyle(.plain)
-                .help("ปักหมุดค้างไว้บนหน้าจอ (Pin on Desktop)")
 
                 Button(action: onOpenMenu) {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundColor(.white.opacity(0.75))
-                        .frame(width: 22, height: 22)
+                        .frame(width: 20, height: 20)
                         .background(Circle().fill(Color.white.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
             }
 
-            // Claude Pro Circular Rings
-            HStack(spacing: 12) {
-                UsageRingView(
-                    title: "5-HOUR",
-                    usedPct: state.claude5hUsedPct,
-                    ringColor: Color(red: 0.62, green: 0.66, blue: 1.0),
-                    dateLine: state.formatDateLine(state.claude5hResetsAt),
-                    timeLine: state.formatTimeLine(state.claude5hResetsAt)
-                )
-
-                UsageRingView(
-                    title: "7-DAY",
-                    usedPct: state.claude7dUsedPct,
-                    ringColor: Color(red: 0.98, green: 0.60, blue: 0.22),
-                    dateLine: state.formatDateLine(state.claude7dResetsAt),
-                    timeLine: state.formatTimeLine(state.claude7dResetsAt)
-                )
+            // All Quotas as Compact Rings
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(state.rings) { item in
+                    CompactRingCell(item: item)
+                }
             }
 
             // Renewal Reminder Bar
             Button(action: onEditRenewal) {
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Text("💳 \(state.planName) • ต่ออายุ \(state.renewalDateFormatted)")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(.white.opacity(0.95))
                         .lineLimit(1)
 
                     Spacer(minLength: 4)
 
                     Text(state.renewalCountdownText)
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(isUrgent ? Color(red: 1.0, green: 0.84, blue: 0.45) : Color(red: 0.68, green: 0.86, blue: 1.0))
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5.5)
                 .background(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(isUrgent ? Color.orange.opacity(0.18) : Color.white.opacity(0.12))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .stroke(isUrgent ? Color.orange.opacity(0.60) : Color.white.opacity(0.22), lineWidth: 1)
                         )
                 )
             }
             .buttonStyle(.plain)
 
-            // Other Quotas (Codex, Grok, Gemini if online)
-            if !state.otherQuotas.isEmpty {
-                VStack(spacing: 5) {
-                    ForEach(state.otherQuotas) { row in
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(row.accent)
-                                .frame(width: 6, height: 6)
-                            Text(row.label)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.white.opacity(0.88))
-                                .frame(width: 82, alignment: .leading)
-                                .lineLimit(1)
-
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(Color.white.opacity(0.14))
-                                    Capsule()
-                                        .fill(row.accent)
-                                        .frame(width: max(2, geo.size.width * CGFloat(max(0, min(1, row.remainingPct / 100.0)))))
-                                }
-                            }
-                            .frame(height: 5)
-
-                            Text("\(Int(round(row.remainingPct)))%\(row.resetText)")
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                                .foregroundColor(.white.opacity(0.88))
-                                .frame(width: 78, alignment: .trailing)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.white.opacity(0.08))
-                        )
-                    }
-                }
-            }
-
-            // Dual Clocks
+            // Compact Dual Clocks
             HStack(spacing: 0) {
-                VStack(spacing: 1) {
+                VStack(spacing: 0) {
                     Text("Bangkok")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.white.opacity(0.70))
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.68))
                     Text(state.clockString(timeZoneId: "Asia/Bangkok"))
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
                         .foregroundColor(.white)
                 }
                 .frame(maxWidth: .infinity)
 
                 Rectangle()
                     .fill(Color.white.opacity(0.22))
-                    .frame(width: 1, height: 32)
+                    .frame(width: 1, height: 24)
 
-                VStack(spacing: 1) {
+                VStack(spacing: 0) {
                     Text("London")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.white.opacity(0.70))
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.68))
                     Text(state.clockString(timeZoneId: "Europe/London"))
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
                         .foregroundColor(.white)
                 }
                 .frame(maxWidth: .infinity)
@@ -415,21 +344,21 @@ struct UnifiedQuotaWidgetView: View {
             HStack {
                 Button(action: { state.cycleTheme() }) {
                     Text("🎨 \(state.theme.rawValue) ›")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.white.opacity(0.78))
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.76))
                 }
                 .buttonStyle(.plain)
 
                 Spacer()
 
                 Text("updated \(state.formatTimeLine(state.lastUpdated))")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundColor(.white.opacity(0.68))
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundColor(.white.opacity(0.66))
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(width: 318)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(width: 274)
         .background(
             ZStack {
                 GlassBackground()
@@ -440,9 +369,9 @@ struct UnifiedQuotaWidgetView: View {
                 )
             }
         )
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(Color.white.opacity(0.26), lineWidth: 1)
         )
     }
