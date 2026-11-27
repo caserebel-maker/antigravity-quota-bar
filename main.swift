@@ -1,5 +1,6 @@
 import Foundation
 import Cocoa
+import SwiftUI
 
 struct ModelQuota: Codable, Identifiable {
     var id: String { label }
@@ -77,23 +78,196 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var menu: NSMenu!
     var timer: Timer?
     var isFetching = false
+    let widgetState = QuotaWidgetState()
+    var panel: DraggableWidgetPanel!
+    var hostingView: NSHostingView<UnifiedQuotaWidgetView>!
+    var globalMonitor: Any?
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusBarItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         
         if let button = statusBarItem.button {
             button.title = "🧠"
+            button.target = self
+            button.action = #selector(statusBarClicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         
         menu = NSMenu()
-        statusBarItem.menu = menu
-        
+        setupWidgetPanel()
         setupInitialMenu()
         refreshData()
         
         // Auto refresh every 5 minutes (300 seconds)
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             self?.refreshData()
+        }
+    }
+
+    func setupWidgetPanel() {
+        let rootView = UnifiedQuotaWidgetView(
+            state: widgetState,
+            onRefresh: { [weak self] in self?.refreshData() },
+            onTogglePin: { [weak self] in self?.togglePin() },
+            onEditRenewal: { [weak self] in self?.promptRenewalSettings() },
+            onOpenMenu: { [weak self] in self?.showContextMenuFromPanel() }
+        )
+        hostingView = NSHostingView(rootView: rootView)
+        let size = hostingView.fittingSize
+
+        panel = DraggableWidgetPanel(
+            contentRect: NSRect(x: 100, y: 100, width: size.width, height: size.height),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .ignoresCycle]
+        panel.level = widgetState.isPinned ? .floating : .popUpMenu
+        panel.contentView = hostingView
+
+        NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { [weak self] _ in
+            guard let self = self, self.widgetState.isPinned else { return }
+            UserDefaults.standard.set(self.panel.frame.origin.x, forKey: "agqWinX")
+            UserDefaults.standard.set(self.panel.frame.origin.y, forKey: "agqWinY")
+        }
+
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self = self, self.panel.isVisible, !self.widgetState.isPinned else { return }
+            // Ignore clicks inside the panel or on status bar button
+            let mouseLoc = NSEvent.mouseLocation
+            if !self.panel.frame.contains(mouseLoc) {
+                self.panel.orderOut(nil)
+            }
+        }
+
+        if widgetState.isPinned {
+            restoreOrPositionPanel()
+            panel.orderFront(nil)
+        }
+    }
+
+    func restoreOrPositionPanel() {
+        let size = hostingView.fittingSize
+        if widgetState.isPinned,
+           let sx = UserDefaults.standard.object(forKey: "agqWinX") as? CGFloat,
+           let sy = UserDefaults.standard.object(forKey: "agqWinY") as? CGFloat {
+            panel.setFrame(NSRect(x: sx, y: sy, width: size.width, height: size.height), display: true)
+            return
+        }
+        if let button = statusBarItem.button, let btnWin = button.window {
+            let btnRect = btnWin.convertToScreen(button.convert(button.bounds, to: nil))
+            let screen = btnWin.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+            var x = btnRect.midX - size.width / 2
+            x = max(screen.minX + 8, min(screen.maxX - size.width - 8, x))
+            let y = btnRect.minY - size.height - 6
+            panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
+        }
+    }
+
+    @objc func statusBarClicked(_ sender: NSStatusBarButton) {
+        if let event = NSApp.currentEvent, event.type == .rightMouseUp {
+            buildContextMenu()
+            statusBarItem.menu = menu
+            statusBarItem.button?.performClick(nil)
+            statusBarItem.menu = nil
+            return
+        }
+        if panel.isVisible {
+            panel.orderOut(nil)
+        } else {
+            restoreOrPositionPanel()
+            panel.orderFront(nil)
+        }
+    }
+
+    func showContextMenuFromPanel() {
+        buildContextMenu()
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    func buildContextMenu() {
+        menu.removeAllItems()
+        let refreshItem = NSMenuItem(title: "🔄 Refresh Now", action: #selector(refresh), keyEquivalent: "r")
+        refreshItem.target = self
+        menu.addItem(refreshItem)
+
+        let webItem = NSMenuItem(title: "🌐 Open Web Dashboard", action: #selector(openWebDashboard), keyEquivalent: "w")
+        webItem.target = self
+        menu.addItem(webItem)
+
+        menu.addItem(NSMenuItem.separator())
+
+        let pinItem = NSMenuItem(title: "📌 ปักหมุดค้างไว้บนหน้าจอ (Pin)", action: #selector(togglePin), keyEquivalent: "")
+        pinItem.target = self
+        pinItem.state = widgetState.isPinned ? .on : .off
+        menu.addItem(pinItem)
+
+        let renewItem = NSMenuItem(title: "💳 ตั้งค่าวันต่ออายุ (วันที่ \(widgetState.renewalDay))...", action: #selector(promptRenewalSettings), keyEquivalent: "")
+        renewItem.target = self
+        menu.addItem(renewItem)
+
+        let themeItem = NSMenuItem(title: "🎨 เปลี่ยนธีมสี (\(widgetState.theme.rawValue))", action: #selector(cycleThemeAction), keyEquivalent: "")
+        themeItem.target = self
+        menu.addItem(themeItem)
+
+        let loginItem = NSMenuItem(title: "🚀 Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        loginItem.target = self
+        loginItem.state = isLaunchAtLoginEnabled() ? .on : .off
+        menu.addItem(loginItem)
+
+        menu.addItem(NSMenuItem.separator())
+
+        let quitItem = NSMenuItem(title: "❌ Quit", action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+    }
+
+    @objc func togglePin() {
+        widgetState.isPinned.toggle()
+        panel.level = widgetState.isPinned ? .floating : .popUpMenu
+        if widgetState.isPinned {
+            UserDefaults.standard.set(panel.frame.origin.x, forKey: "agqWinX")
+            UserDefaults.standard.set(panel.frame.origin.y, forKey: "agqWinY")
+        }
+    }
+
+    @objc func cycleThemeAction() {
+        widgetState.cycleTheme()
+    }
+
+    @objc func promptRenewalSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "ตั้งค่าเตือนวันต่ออายุ (Claude Subscription)"
+        alert.informativeText = "ระบุชื่อแพ็กเกจ และวันที่ต่ออายุของทุกเดือน (1 - 31):"
+        alert.addButton(withTitle: "บันทึก")
+        alert.addButton(withTitle: "ยกเลิก")
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 58))
+        let planField = NSTextField(frame: NSRect(x: 0, y: 32, width: 150, height: 24))
+        planField.stringValue = widgetState.planName
+        let dayField = NSTextField(frame: NSRect(x: 162, y: 32, width: 98, height: 24))
+        dayField.stringValue = "\(widgetState.renewalDay)"
+        let hint = NSTextField(labelWithString: "ปัจจุบัน: \(widgetState.planName) • ต่ออายุวันที่ \(widgetState.renewalDay) ของเดือน")
+        hint.font = NSFont.systemFont(ofSize: 11)
+        hint.textColor = .secondaryLabelColor
+        hint.frame = NSRect(x: 0, y: 4, width: 260, height: 20)
+
+        container.addSubview(planField)
+        container.addSubview(dayField)
+        container.addSubview(hint)
+        alert.accessoryView = container
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            let trimmed = planField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { widgetState.planName = trimmed }
+            if let d = Int(dayField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)), (1...31).contains(d) {
+                widgetState.renewalDay = d
+            }
         }
     }
     
@@ -631,6 +805,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func refreshData() {
         guard !isFetching else { return }
         isFetching = true
+        widgetState.isRefreshing = true
         
         if let button = statusBarItem.button {
             button.title = "🧠"
@@ -785,7 +960,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     func updateUI(with output: QuotaData) {
         isFetching = false
+        widgetState.isRefreshing = false
         syncToCloud(output: output)
+        updateWidgetState(with: output)
         
         let filteredModels = output.models.filter { model in
             let lbl = model.label
@@ -1070,8 +1247,69 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(quitItem)
     }
     
+    func updateWidgetState(with output: QuotaData) {
+        let now = Date()
+        widgetState.lastUpdated = now
+        widgetState.isOnline = true
+
+        if let c5h = output.models.first(where: { $0.label == "Claude App (5h)" }) {
+            let rem = c5h.remainingPercentage ?? 1.0
+            widgetState.claude5hUsedPct = max(0, min(100, (1.0 - rem) * 100.0))
+            if let ms = c5h.timeUntilResetMs, ms > 0 {
+                widgetState.claude5hResetsAt = now.addingTimeInterval(ms / 1000.0)
+            } else {
+                widgetState.claude5hResetsAt = nil
+            }
+            widgetState.hasClaudeData = true
+        }
+        if let cWk = output.models.first(where: { $0.label == "Claude App (Weekly)" }) {
+            let rem = cWk.remainingPercentage ?? 1.0
+            widgetState.claude7dUsedPct = max(0, min(100, (1.0 - rem) * 100.0))
+            if let ms = cWk.timeUntilResetMs, ms > 0 {
+                widgetState.claude7dResetsAt = now.addingTimeInterval(ms / 1000.0)
+            } else {
+                widgetState.claude7dResetsAt = nil
+            }
+        }
+
+        var rows: [OtherQuotaRow] = []
+        if let g5h = output.models.first(where: { $0.label == "Gemini 5h" }), let r = g5h.remainingPercentage {
+            let rst = (g5h.timeUntilResetMs ?? 0) > 0 ? " · \(formatShortResetTime(g5h.timeUntilResetMs!))" : ""
+            rows.append(OtherQuotaRow(id: "gem5h", label: "Gemini 5h", remainingPct: r * 100, resetText: rst, accent: Color(red: 0.42, green: 0.68, blue: 1.0)))
+        }
+        if let gWk = output.models.first(where: { $0.label == "Gemini Weekly" }), let r = gWk.remainingPercentage {
+            let rst = (gWk.timeUntilResetMs ?? 0) > 0 ? " · \(formatShortResetTime(gWk.timeUntilResetMs!))" : ""
+            rows.append(OtherQuotaRow(id: "gemwk", label: "Gemini Wk", remainingPct: r * 100, resetText: rst, accent: Color(red: 0.42, green: 0.68, blue: 1.0)))
+        }
+        if let codex5h = output.models.first(where: { $0.label == "Codex 5h" }), let r = codex5h.remainingPercentage {
+            let rst = (codex5h.timeUntilResetMs ?? 0) > 0 ? " · \(formatShortResetTime(codex5h.timeUntilResetMs!))" : ""
+            rows.append(OtherQuotaRow(id: "codex5h", label: "Codex 5h", remainingPct: r * 100, resetText: rst, accent: Color.white.opacity(0.92)))
+        }
+        if let codexWk = output.models.first(where: { $0.label == "Codex Weekly" }), let r = codexWk.remainingPercentage {
+            let rst = (codexWk.timeUntilResetMs ?? 0) > 0 ? " · \(formatShortResetTime(codexWk.timeUntilResetMs!))" : ""
+            rows.append(OtherQuotaRow(id: "codexwk", label: "Codex Wk", remainingPct: r * 100, resetText: rst, accent: Color.white.opacity(0.75)))
+        }
+        if let grok = output.models.first(where: { $0.label == "Grok Bot (Weekly)" }), let r = grok.remainingPercentage {
+            let rst = (grok.timeUntilResetMs ?? 0) > 0 ? " · \(formatShortResetTime(grok.timeUntilResetMs!))" : ""
+            rows.append(OtherQuotaRow(id: "grokwk", label: "Grok Bot", remainingPct: r * 100, resetText: rst, accent: Color(red: 0.96, green: 0.42, blue: 0.58)))
+        }
+        widgetState.otherQuotas = rows
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let panel = self.panel, let hosting = self.hostingView else { return }
+            let size = hosting.fittingSize
+            var frame = panel.frame
+            let topY = frame.maxY
+            frame.size = size
+            frame.origin.y = topY - size.height
+            panel.setFrame(frame, display: true)
+        }
+    }
+
     func updateUIWithError(_ errorMsg: String) {
         isFetching = false
+        widgetState.isRefreshing = false
+        widgetState.isOnline = false
         if let button = statusBarItem.button {
             button.title = "🧠"
             button.toolTip = "Error fetching quota: \(errorMsg)"
