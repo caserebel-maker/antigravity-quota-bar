@@ -38,9 +38,12 @@ enum WidgetTheme: String, CaseIterable {
 struct QuotaRingItem: Identifiable {
     let id: String
     let title: String
-    let remainingPct: Double
-    let resetText: String
-    let accent: Color
+    let outerRemainingPct: Double // Week
+    let outerResetText: String
+    let outerAccent: Color
+    let innerRemainingPct: Double? // 5h (optional)
+    let innerResetText: String?
+    let innerAccent: Color?
 }
 
 final class QuotaWidgetState: ObservableObject {
@@ -181,41 +184,72 @@ struct CompactRingCell: View {
     let item: QuotaRingItem
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 5) {
             Text(item.title)
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundColor(.white.opacity(0.85))
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundColor(.white.opacity(0.90))
                 .lineLimit(1)
 
             ZStack {
+                // Outer ring (Week)
                 Circle()
-                    .stroke(Color.white.opacity(0.18), lineWidth: 5.5)
+                    .stroke(Color.white.opacity(0.16), lineWidth: 5.5)
                 Circle()
-                    .trim(from: 0, to: CGFloat(max(0.0, min(1.0, item.remainingPct / 100.0))))
-                    .stroke(item.accent, style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
+                    .trim(from: 0, to: CGFloat(max(0.0, min(1.0, item.outerRemainingPct / 100.0))))
+                    .stroke(item.outerAccent, style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.easeOut(duration: 0.45), value: item.remainingPct)
+                    .animation(.easeOut(duration: 0.45), value: item.outerRemainingPct)
 
-                VStack(spacing: -2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 0.5) {
-                        Text("\(Int(round(item.remainingPct)))")
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
-                            .foregroundColor(.white)
-                        Text("%")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.85))
+                // Inner ring (5h)
+                if let innerPct = item.innerRemainingPct, let innerColor = item.innerAccent {
+                    Circle()
+                        .stroke(Color.white.opacity(0.12), lineWidth: 5)
+                        .frame(width: 52, height: 52)
+                    Circle()
+                        .trim(from: 0, to: CGFloat(max(0.0, min(1.0, innerPct / 100.0))))
+                        .stroke(innerColor, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                        .frame(width: 52, height: 52)
+                        .rotationEffect(.degrees(-90))
+                        .animation(.easeOut(duration: 0.45), value: innerPct)
+
+                    VStack(spacing: 0) {
+                        Text("\(Int(round(innerPct)))%")
+                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                            .foregroundColor(innerColor)
+                        Text("\(Int(round(item.outerRemainingPct)))%")
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .foregroundColor(item.outerAccent)
                     }
-                    Text("left")
-                        .font(.system(size: 7.5, weight: .medium))
-                        .foregroundColor(.white.opacity(0.62))
+                } else {
+                    VStack(spacing: -2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 0.5) {
+                            Text("\(Int(round(item.outerRemainingPct)))")
+                                .font(.system(size: 15, weight: .bold, design: .rounded))
+                                .foregroundColor(.white)
+                            Text("%")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.85))
+                        }
+                        Text("left")
+                            .font(.system(size: 7.5, weight: .medium))
+                            .foregroundColor(.white.opacity(0.62))
+                    }
                 }
             }
-            .frame(width: 56, height: 56)
+            .frame(width: 68, height: 68)
 
-            Text(item.resetText)
-                .font(.system(size: 9, weight: .medium))
-                .foregroundColor(.white.opacity(0.68))
-                .lineLimit(1)
+            VStack(spacing: 1) {
+                if let innerReset = item.innerResetText {
+                    Text("5h \(innerReset)")
+                        .font(.system(size: 8.5, weight: .medium))
+                        .foregroundColor((item.innerAccent ?? .white).opacity(0.88))
+                        .lineLimit(1)
+                }
+                Text("Wk \(item.outerResetText)")
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundColor(item.outerAccent.opacity(0.85))
+                    .lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity)
     }

@@ -1292,40 +1292,75 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         var items: [QuotaRingItem] = []
 
-        if let c5h = output.models.first(where: { $0.label == "Claude App (5h)" }) {
-            let rem = c5h.remainingPercentage ?? 1.0
-            let pctLeft = max(0, min(100, rem * 100.0))
-            if let ms = c5h.timeUntilResetMs, ms > 0 {
+        // 1. Claude (Outer: 7d Week, Inner: 5h)
+        let c5h = output.models.first(where: { $0.label == "Claude App (5h)" })
+        let cWk = output.models.first(where: { $0.label == "Claude App (Weekly)" })
+        if c5h != nil || cWk != nil {
+            if let ms = c5h?.timeUntilResetMs, ms > 0 {
                 widgetState.claude5hResetsAt = now.addingTimeInterval(ms / 1000.0)
             } else {
                 widgetState.claude5hResetsAt = nil
             }
-            items.append(QuotaRingItem(id: "claude5h", title: "Claude 5h", remainingPct: pctLeft, resetText: shortReset(c5h.timeUntilResetMs), accent: Color(red: 0.62, green: 0.66, blue: 1.0)))
+            let outerPct = max(0, min(100, (cWk?.remainingPercentage ?? 1.0) * 100.0))
+            let innerPct = max(0, min(100, (c5h?.remainingPercentage ?? 1.0) * 100.0))
+            items.append(QuotaRingItem(
+                id: "claude",
+                title: "Claude",
+                outerRemainingPct: outerPct,
+                outerResetText: shortReset(cWk?.timeUntilResetMs),
+                outerAccent: Color(red: 0.98, green: 0.60, blue: 0.22),
+                innerRemainingPct: innerPct,
+                innerResetText: shortReset(c5h?.timeUntilResetMs),
+                innerAccent: Color(red: 0.62, green: 0.66, blue: 1.0)
+            ))
         }
-        if let cWk = output.models.first(where: { $0.label == "Claude App (Weekly)" }) {
-            let rem = cWk.remainingPercentage ?? 1.0
-            let pctLeft = max(0, min(100, rem * 100.0))
-            items.append(QuotaRingItem(id: "claude7d", title: "Claude 7d", remainingPct: pctLeft, resetText: shortReset(cWk.timeUntilResetMs), accent: Color(red: 0.98, green: 0.60, blue: 0.22)))
+
+        // 2. Codex (Outer: Week, Inner: 5h)
+        let codex5h = output.models.first(where: { $0.label == "Codex 5h" })
+        let codexWk = output.models.first(where: { $0.label == "Codex Weekly" })
+        if codex5h != nil || codexWk != nil {
+            let outerPct = max(0, min(100, (codexWk?.remainingPercentage ?? 1.0) * 100.0))
+            let innerPct = max(0, min(100, (codex5h?.remainingPercentage ?? 1.0) * 100.0))
+            items.append(QuotaRingItem(
+                id: "codex",
+                title: "Codex",
+                outerRemainingPct: outerPct,
+                outerResetText: shortReset(codexWk?.timeUntilResetMs),
+                outerAccent: Color.white.opacity(0.90),
+                innerRemainingPct: innerPct,
+                innerResetText: shortReset(codex5h?.timeUntilResetMs),
+                innerAccent: Color(red: 0.45, green: 0.90, blue: 0.96)
+            ))
         }
+
+        // 3. Grok (Weekly only)
         if let grok = output.models.first(where: { $0.label == "Grok Bot (Weekly)" }), let r = grok.remainingPercentage {
-            let pctLeft = max(0, min(100, r * 100.0))
-            items.append(QuotaRingItem(id: "grokwk", title: "Grok Wk", remainingPct: pctLeft, resetText: shortReset(grok.timeUntilResetMs), accent: Color(red: 0.96, green: 0.42, blue: 0.58)))
+            items.append(QuotaRingItem(
+                id: "grok",
+                title: "Grok",
+                outerRemainingPct: max(0, min(100, r * 100.0)),
+                outerResetText: shortReset(grok.timeUntilResetMs),
+                outerAccent: Color(red: 0.96, green: 0.42, blue: 0.58),
+                innerRemainingPct: nil,
+                innerResetText: nil,
+                innerAccent: nil
+            ))
         }
-        if let codex5h = output.models.first(where: { $0.label == "Codex 5h" }), let r = codex5h.remainingPercentage {
-            let pctLeft = max(0, min(100, r * 100.0))
-            items.append(QuotaRingItem(id: "codex5h", title: "Codex 5h", remainingPct: pctLeft, resetText: shortReset(codex5h.timeUntilResetMs), accent: Color(red: 0.45, green: 0.90, blue: 0.96)))
-        }
-        if let codexWk = output.models.first(where: { $0.label == "Codex Weekly" }), let r = codexWk.remainingPercentage {
-            let pctLeft = max(0, min(100, r * 100.0))
-            items.append(QuotaRingItem(id: "codexwk", title: "Codex Wk", remainingPct: pctLeft, resetText: shortReset(codexWk.timeUntilResetMs), accent: Color.white.opacity(0.85)))
-        }
-        if let g5h = output.models.first(where: { $0.label == "Gemini 5h" }), let r = g5h.remainingPercentage {
-            let pctLeft = max(0, min(100, r * 100.0))
-            items.append(QuotaRingItem(id: "gem5h", title: "Gemini 5h", remainingPct: pctLeft, resetText: shortReset(g5h.timeUntilResetMs), accent: Color(red: 0.42, green: 0.68, blue: 1.0)))
-        }
-        if let gWk = output.models.first(where: { $0.label == "Gemini Weekly" }), let r = gWk.remainingPercentage {
-            let pctLeft = max(0, min(100, r * 100.0))
-            items.append(QuotaRingItem(id: "gemwk", title: "Gemini Wk", remainingPct: pctLeft, resetText: shortReset(gWk.timeUntilResetMs), accent: Color(red: 0.52, green: 0.78, blue: 1.0)))
+
+        // 4. Gemini (Outer: Week, Inner: 5h, if online)
+        let g5h = output.models.first(where: { $0.label == "Gemini 5h" })
+        let gWk = output.models.first(where: { $0.label == "Gemini Weekly" })
+        if let grWk = gWk?.remainingPercentage, let gr5h = g5h?.remainingPercentage {
+            items.append(QuotaRingItem(
+                id: "gemini",
+                title: "Gemini",
+                outerRemainingPct: max(0, min(100, grWk * 100.0)),
+                outerResetText: shortReset(gWk?.timeUntilResetMs),
+                outerAccent: Color(red: 0.52, green: 0.78, blue: 1.0),
+                innerRemainingPct: max(0, min(100, gr5h * 100.0)),
+                innerResetText: shortReset(g5h?.timeUntilResetMs),
+                innerAccent: Color(red: 0.35, green: 0.90, blue: 0.72)
+            ))
         }
 
         widgetState.rings = items
