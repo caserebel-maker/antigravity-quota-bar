@@ -109,7 +109,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             state: widgetState,
             onRefresh: { [weak self] in self?.refreshData() },
             onTogglePin: { [weak self] in self?.togglePin() },
-            onEditRenewal: { [weak self] in self?.promptRenewalSettings() },
+            onEditClaudeRenewal: { [weak self] in self?.promptClaudeRenewalSettings() },
+            onEditGptRenewal: { [weak self] in self?.promptGptRenewalSettings() },
             onOpenMenu: { [weak self] in self?.showContextMenuFromPanel() }
         )
         hostingView = NSHostingView(rootView: rootView)
@@ -206,9 +207,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         pinItem.state = widgetState.isPinned ? .on : .off
         menu.addItem(pinItem)
 
-        let renewItem = NSMenuItem(title: "💳 ตั้งค่าวันต่ออายุ (วันที่ \(widgetState.renewalDay))...", action: #selector(promptRenewalSettings), keyEquivalent: "")
-        renewItem.target = self
-        menu.addItem(renewItem)
+        let renewClaudeItem = NSMenuItem(title: "🟠 ตั้งค่าวันต่ออายุ Claude (วันที่ \(widgetState.renewalDay))...", action: #selector(promptClaudeRenewalSettings), keyEquivalent: "")
+        renewClaudeItem.target = self
+        menu.addItem(renewClaudeItem)
+
+        let renewGptItem = NSMenuItem(title: "⚪️ ตั้งค่าวันต่ออายุ GPT (วันที่ \(widgetState.gptRenewalDay))...", action: #selector(promptGptRenewalSettings), keyEquivalent: "")
+        renewGptItem.target = self
+        menu.addItem(renewGptItem)
 
         let themeItem = NSMenuItem(title: "🎨 เปลี่ยนธีมสี (\(widgetState.theme.rawValue))", action: #selector(cycleThemeAction), keyEquivalent: "")
         themeItem.target = self
@@ -239,20 +244,42 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         widgetState.cycleTheme()
     }
 
-    @objc func promptRenewalSettings() {
+    @objc func promptClaudeRenewalSettings() {
+        promptRenewalEditor(
+            title: "ตั้งค่าเตือนวันต่ออายุ (Claude)",
+            currentPlan: widgetState.planName,
+            currentDay: widgetState.renewalDay
+        ) { [weak self] plan, day in
+            self?.widgetState.planName = plan
+            self?.widgetState.renewalDay = day
+        }
+    }
+
+    @objc func promptGptRenewalSettings() {
+        promptRenewalEditor(
+            title: "ตั้งค่าเตือนวันต่ออายุ (GPT)",
+            currentPlan: widgetState.gptPlanName,
+            currentDay: widgetState.gptRenewalDay
+        ) { [weak self] plan, day in
+            self?.widgetState.gptPlanName = plan
+            self?.widgetState.gptRenewalDay = day
+        }
+    }
+
+    private func promptRenewalEditor(title: String, currentPlan: String, currentDay: Int, onSave: (String, Int) -> Void) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "ตั้งค่าเตือนวันต่ออายุ (Claude Subscription)"
+        alert.messageText = title
         alert.informativeText = "ระบุชื่อแพ็กเกจ และวันที่ต่ออายุของทุกเดือน (1 - 31):"
         alert.addButton(withTitle: "บันทึก")
         alert.addButton(withTitle: "ยกเลิก")
 
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 58))
         let planField = NSTextField(frame: NSRect(x: 0, y: 32, width: 150, height: 24))
-        planField.stringValue = widgetState.planName
+        planField.stringValue = currentPlan
         let dayField = NSTextField(frame: NSRect(x: 162, y: 32, width: 98, height: 24))
-        dayField.stringValue = "\(widgetState.renewalDay)"
-        let hint = NSTextField(labelWithString: "ปัจจุบัน: \(widgetState.planName) • ต่ออายุวันที่ \(widgetState.renewalDay) ของเดือน")
+        dayField.stringValue = "\(currentDay)"
+        let hint = NSTextField(labelWithString: "ปัจจุบัน: \(currentPlan) • ต่ออายุวันที่ \(currentDay) ของเดือน")
         hint.font = NSFont.systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
         hint.frame = NSRect(x: 0, y: 4, width: 260, height: 20)
@@ -264,10 +291,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         if alert.runModal() == .alertFirstButtonReturn {
             let trimmed = planField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { widgetState.planName = trimmed }
-            if let d = Int(dayField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)), (1...31).contains(d) {
-                widgetState.renewalDay = d
-            }
+            let newPlan = trimmed.isEmpty ? currentPlan : trimmed
+            let d = Int(dayField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)) ?? currentDay
+            let newDay = (1...31).contains(d) ? d : currentDay
+            onSave(newPlan, newDay)
         }
     }
     

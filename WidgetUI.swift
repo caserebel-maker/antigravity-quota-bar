@@ -60,6 +60,12 @@ final class QuotaWidgetState: ObservableObject {
     @Published var planName: String {
         didSet { UserDefaults.standard.set(planName, forKey: "agqPlanName") }
     }
+    @Published var gptRenewalDay: Int {
+        didSet { UserDefaults.standard.set(gptRenewalDay, forKey: "agqGptRenewalDay") }
+    }
+    @Published var gptPlanName: String {
+        didSet { UserDefaults.standard.set(gptPlanName, forKey: "agqGptPlanName") }
+    }
     @Published var isPinned: Bool {
         didSet { UserDefaults.standard.set(isPinned, forKey: "agqIsPinned") }
     }
@@ -71,7 +77,10 @@ final class QuotaWidgetState: ObservableObject {
         self.theme = WidgetTheme(rawValue: savedTheme) ?? .aurora
         let savedDay = UserDefaults.standard.integer(forKey: "agqRenewalDay")
         self.renewalDay = (1...31).contains(savedDay) ? savedDay : 30
-        self.planName = UserDefaults.standard.string(forKey: "agqPlanName") ?? "Pro"
+        self.planName = UserDefaults.standard.string(forKey: "agqPlanName") ?? "Claude Pro"
+        let savedGptDay = UserDefaults.standard.integer(forKey: "agqGptRenewalDay")
+        self.gptRenewalDay = (1...31).contains(savedGptDay) ? savedGptDay : 29
+        self.gptPlanName = UserDefaults.standard.string(forKey: "agqGptPlanName") ?? "GPT Plus"
         self.isPinned = UserDefaults.standard.object(forKey: "agqIsPinned") as? Bool ?? false
 
         clockTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -86,7 +95,7 @@ final class QuotaWidgetState: ObservableObject {
         }
     }
 
-    var nextRenewalDate: Date {
+    func nextRenewalDate(forDay day: Int) -> Date {
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: now)
         let comps = cal.dateComponents([.year, .month], from: todayStart)
@@ -99,7 +108,7 @@ final class QuotaWidgetState: ObservableObject {
             dc.day = 1
             guard let firstOfMonth = cal.date(from: dc),
                   let range = cal.range(of: .day, in: .month, for: firstOfMonth) else { return nil }
-            dc.day = min(renewalDay, range.count)
+            dc.day = min(day, range.count)
             return cal.date(from: dc)
         }
 
@@ -111,22 +120,22 @@ final class QuotaWidgetState: ObservableObject {
         return dateFor(year: nextYear, month: nextMonth) ?? todayStart
     }
 
-    var daysUntilRenewal: Int {
+    func daysUntilRenewal(forDay day: Int) -> Int {
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: now)
-        let targetStart = cal.startOfDay(for: nextRenewalDate)
+        let targetStart = cal.startOfDay(for: nextRenewalDate(forDay: day))
         return cal.dateComponents([.day], from: todayStart, to: targetStart).day ?? 0
     }
 
-    var renewalDateFormatted: String {
+    func renewalDateFormatted(forDay day: Int) -> String {
         let df = DateFormatter()
         df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "EEE, d MMM"
-        return df.string(from: nextRenewalDate)
+        return df.string(from: nextRenewalDate(forDay: day))
     }
 
-    var renewalCountdownText: String {
-        let days = daysUntilRenewal
+    func renewalCountdownText(forDay day: Int) -> String {
+        let days = daysUntilRenewal(forDay: day)
         if days <= 0 { return "วันนี้!" }
         return "อีก \(days) วัน"
     }
@@ -212,11 +221,49 @@ struct CompactRingCell: View {
     }
 }
 
+struct RenewalPillButton: View {
+    let icon: String
+    let label: String
+    let dateText: String
+    let countdownText: String
+    let isUrgent: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text("\(icon) \(label) • \(dateText)")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.white.opacity(0.95))
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                Text(countdownText)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(isUrgent ? Color(red: 1.0, green: 0.84, blue: 0.45) : Color(red: 0.68, green: 0.86, blue: 1.0))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isUrgent ? Color.orange.opacity(0.18) : Color.white.opacity(0.12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(isUrgent ? Color.orange.opacity(0.60) : Color.white.opacity(0.22), lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 struct UnifiedQuotaWidgetView: View {
     @ObservedObject var state: QuotaWidgetState
     let onRefresh: () -> Void
     let onTogglePin: () -> Void
-    let onEditRenewal: () -> Void
+    let onEditClaudeRenewal: () -> Void
+    let onEditGptRenewal: () -> Void
     let onOpenMenu: () -> Void
 
     private let columns = [
@@ -226,8 +273,6 @@ struct UnifiedQuotaWidgetView: View {
     ]
 
     var body: some View {
-        let daysLeft = state.daysUntilRenewal
-        let isUrgent = daysLeft <= 3
 
         VStack(spacing: 10) {
             // Top Header
@@ -286,32 +331,25 @@ struct UnifiedQuotaWidgetView: View {
                 }
             }
 
-            // Renewal Reminder Bar
-            Button(action: onEditRenewal) {
-                HStack(spacing: 4) {
-                    Text("💳 \(state.planName) • ต่ออายุ \(state.renewalDateFormatted)")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.white.opacity(0.95))
-                        .lineLimit(1)
-
-                    Spacer(minLength: 4)
-
-                    Text(state.renewalCountdownText)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(isUrgent ? Color(red: 1.0, green: 0.84, blue: 0.45) : Color(red: 0.68, green: 0.86, blue: 1.0))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(isUrgent ? Color.orange.opacity(0.18) : Color.white.opacity(0.12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .stroke(isUrgent ? Color.orange.opacity(0.60) : Color.white.opacity(0.22), lineWidth: 1)
-                        )
+            // Renewal Reminder Bars (Claude & GPT)
+            VStack(spacing: 5) {
+                RenewalPillButton(
+                    icon: "🟠",
+                    label: state.planName,
+                    dateText: state.renewalDateFormatted(forDay: state.renewalDay),
+                    countdownText: state.renewalCountdownText(forDay: state.renewalDay),
+                    isUrgent: state.daysUntilRenewal(forDay: state.renewalDay) <= 3,
+                    action: onEditClaudeRenewal
+                )
+                RenewalPillButton(
+                    icon: "⚪️",
+                    label: state.gptPlanName,
+                    dateText: state.renewalDateFormatted(forDay: state.gptRenewalDay),
+                    countdownText: state.renewalCountdownText(forDay: state.gptRenewalDay),
+                    isUrgent: state.daysUntilRenewal(forDay: state.gptRenewalDay) <= 3,
+                    action: onEditGptRenewal
                 )
             }
-            .buttonStyle(.plain)
 
             // Compact Dual Clocks
             HStack(spacing: 0) {
