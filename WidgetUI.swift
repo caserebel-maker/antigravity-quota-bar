@@ -38,7 +38,7 @@ enum WidgetTheme: String, CaseIterable {
 struct QuotaRingItem: Identifiable {
     let id: String
     let title: String
-    let usedPct: Double
+    let remainingPct: Double
     let resetText: String
     let accent: Color
 }
@@ -191,21 +191,21 @@ struct CompactRingCell: View {
                 Circle()
                     .stroke(Color.white.opacity(0.18), lineWidth: 5.5)
                 Circle()
-                    .trim(from: 0, to: CGFloat(max(0.0, min(1.0, item.usedPct / 100.0))))
+                    .trim(from: 0, to: CGFloat(max(0.0, min(1.0, item.remainingPct / 100.0))))
                     .stroke(item.accent, style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.easeOut(duration: 0.45), value: item.usedPct)
+                    .animation(.easeOut(duration: 0.45), value: item.remainingPct)
 
                 VStack(spacing: -2) {
                     HStack(alignment: .firstTextBaseline, spacing: 0.5) {
-                        Text("\(Int(round(item.usedPct)))")
+                        Text("\(Int(round(item.remainingPct)))")
                             .font(.system(size: 15, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
                         Text("%")
                             .font(.system(size: 8.5, weight: .semibold))
                             .foregroundColor(.white.opacity(0.85))
                     }
-                    Text("used")
+                    Text("left")
                         .font(.system(size: 7.5, weight: .medium))
                         .foregroundColor(.white.opacity(0.62))
                 }
