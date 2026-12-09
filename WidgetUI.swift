@@ -92,6 +92,8 @@ final class QuotaWidgetState: ObservableObject {
     }
 
     private var clockTimer: Timer?
+    private var lastCheckedDayKey: String = ""
+    private let kanzaicoatSignupCutoff = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 10))
 
     init() {
         let savedTheme = UserDefaults.standard.string(forKey: "agqWidgetTheme") ?? WidgetTheme.aurora.rawValue
@@ -114,7 +116,59 @@ final class QuotaWidgetState: ObservableObject {
         self.isPinned = UserDefaults.standard.object(forKey: "agqIsPinned") as? Bool ?? false
 
         clockTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.now = Date()
+            guard let self = self else { return }
+            self.now = Date()
+            self.checkNotificationsIfNeeded()
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            self?.checkNotificationsIfNeeded()
+        }
+    }
+
+    func checkNotificationsIfNeeded() {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        let todayKey = df.string(from: now)
+        guard todayKey != lastCheckedDayKey else { return }
+        lastCheckedDayKey = todayKey
+
+        let subs: [(id: String, name: String, day: Int, after: Date?)] = [
+            ("claude", planName, renewalDay, nil),
+            ("gpt", gptPlanName, gptRenewalDay, nil),
+            ("gemini1", gemini1PlanName, gemini1RenewalDay, nil),
+            ("gemini2", gemini2PlanName, gemini2RenewalDay, kanzaicoatSignupCutoff),
+            ("grok", grokPlanName, grokRenewalDay, nil)
+        ]
+
+        for sub in subs {
+            let days = daysUntilRenewal(forDay: sub.day, afterSignupDate: sub.after)
+            guard days == 7 || days == 3 || days == 0 else { continue }
+
+            let targetDateStr = df.string(from: nextRenewalDate(forDay: sub.day, afterSignupDate: sub.after))
+            let sentKey = "agqNotif_\(sub.id)_\(targetDateStr)_d\(days)"
+            if UserDefaults.standard.bool(forKey: sentKey) { continue }
+            UserDefaults.standard.set(true, forKey: sentKey)
+
+            let dateDisplay = renewalDateFormatted(forDay: sub.day, afterSignupDate: sub.after)
+            let bodyText = days == 0
+                ? "\(sub.name) ครบกำหนดต่ออายุวันนี้ (\(dateDisplay))"
+                : "\(sub.name) จะต่ออายุวันที่ \(dateDisplay) (เหลืออีก \(days) วัน)"
+
+            sendMacNotification(title: "🔔 แจ้งเตือนต่ออายุ \(sub.name)", body: bodyText)
+        }
+    }
+
+    private func sendMacNotification(title: String, body: String) {
+        let safeTitle = title.replacingOccurrences(of: "\"", with: "\\\"")
+        let safeBody = body.replacingOccurrences(of: "\"", with: "\\\"")
+        let script = "display notification \"\(safeBody)\" with title \"\(safeTitle)\" sound name \"Glass\""
+        DispatchQueue.global(qos: .utility).async {
+            let task = Process()
+            task.launchPath = "/usr/bin/osascript"
+            task.arguments = ["-e", script]
+            try? task.run()
         }
     }
 
@@ -288,10 +342,13 @@ struct RenewalPillButton: View {
     let label: String
     let dateText: String
     let countdownText: String
-    let isUrgent: Bool
+    let daysLeft: Int
     let action: () -> Void
 
     var body: some View {
+        let isUrgent = daysLeft <= 3
+        let isWarning = daysLeft <= 7
+
         Button(action: action) {
             HStack(spacing: 4) {
                 Text("\(icon) \(label) • \(dateText)")
@@ -304,16 +361,19 @@ struct RenewalPillButton: View {
 
                 Text(countdownText)
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(isUrgent ? Color(red: 1.0, green: 0.84, blue: 0.45) : Color(red: 0.68, green: 0.86, blue: 1.0))
+                    .foregroundColor(
+                        isUrgent ? Color(red: 1.0, green: 0.72, blue: 0.38) :
+                        (isWarning ? Color(red: 1.0, green: 0.90, blue: 0.55) : Color(red: 0.68, green: 0.86, blue: 1.0))
+                    )
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(isUrgent ? Color.orange.opacity(0.18) : Color.white.opacity(0.12))
+                    .fill(isUrgent ? Color.orange.opacity(0.20) : (isWarning ? Color.yellow.opacity(0.12) : Color.white.opacity(0.12)))
                     .overlay(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .stroke(isUrgent ? Color.orange.opacity(0.60) : Color.white.opacity(0.22), lineWidth: 1)
+                            .stroke(isUrgent ? Color.orange.opacity(0.65) : (isWarning ? Color.yellow.opacity(0.45) : Color.white.opacity(0.22)), lineWidth: 1)
                     )
             )
         }
@@ -399,14 +459,14 @@ struct UnifiedQuotaWidgetView: View {
                 }
             }
 
-            // Renewal Reminder Bars (Claude, GPT & Gemini x2)
+            // Renewal Reminder Bars (Claude, GPT, Gemini x2 & Grok)
             VStack(spacing: 5) {
                 RenewalPillButton(
                     icon: "🟠",
                     label: state.planName,
                     dateText: state.renewalDateFormatted(forDay: state.renewalDay),
                     countdownText: state.renewalCountdownText(forDay: state.renewalDay),
-                    isUrgent: state.daysUntilRenewal(forDay: state.renewalDay) <= 3,
+                    daysLeft: state.daysUntilRenewal(forDay: state.renewalDay),
                     action: onEditClaudeRenewal
                 )
                 RenewalPillButton(
@@ -414,7 +474,7 @@ struct UnifiedQuotaWidgetView: View {
                     label: state.gptPlanName,
                     dateText: state.renewalDateFormatted(forDay: state.gptRenewalDay),
                     countdownText: state.renewalCountdownText(forDay: state.gptRenewalDay),
-                    isUrgent: state.daysUntilRenewal(forDay: state.gptRenewalDay) <= 3,
+                    daysLeft: state.daysUntilRenewal(forDay: state.gptRenewalDay),
                     action: onEditGptRenewal
                 )
                 RenewalPillButton(
@@ -422,7 +482,7 @@ struct UnifiedQuotaWidgetView: View {
                     label: state.gemini1PlanName,
                     dateText: state.renewalDateFormatted(forDay: state.gemini1RenewalDay),
                     countdownText: state.renewalCountdownText(forDay: state.gemini1RenewalDay),
-                    isUrgent: state.daysUntilRenewal(forDay: state.gemini1RenewalDay) <= 3,
+                    daysLeft: state.daysUntilRenewal(forDay: state.gemini1RenewalDay),
                     action: onEditGemini1Renewal
                 )
                 RenewalPillButton(
@@ -430,7 +490,7 @@ struct UnifiedQuotaWidgetView: View {
                     label: state.gemini2PlanName,
                     dateText: state.renewalDateFormatted(forDay: state.gemini2RenewalDay, afterSignupDate: kanzaicoatStartDate),
                     countdownText: state.renewalCountdownText(forDay: state.gemini2RenewalDay, afterSignupDate: kanzaicoatStartDate),
-                    isUrgent: state.daysUntilRenewal(forDay: state.gemini2RenewalDay, afterSignupDate: kanzaicoatStartDate) <= 3,
+                    daysLeft: state.daysUntilRenewal(forDay: state.gemini2RenewalDay, afterSignupDate: kanzaicoatStartDate),
                     action: onEditGemini2Renewal
                 )
                 RenewalPillButton(
@@ -438,7 +498,7 @@ struct UnifiedQuotaWidgetView: View {
                     label: state.grokPlanName,
                     dateText: state.renewalDateFormatted(forDay: state.grokRenewalDay),
                     countdownText: state.renewalCountdownText(forDay: state.grokRenewalDay),
-                    isUrgent: state.daysUntilRenewal(forDay: state.grokRenewalDay) <= 3,
+                    daysLeft: state.daysUntilRenewal(forDay: state.grokRenewalDay),
                     action: onEditGrokRenewal
                 )
             }
