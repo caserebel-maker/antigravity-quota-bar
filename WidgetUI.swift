@@ -69,11 +69,17 @@ final class QuotaWidgetState: ObservableObject {
     @Published var gptPlanName: String {
         didSet { UserDefaults.standard.set(gptPlanName, forKey: "agqGptPlanName") }
     }
-    @Published var geminiRenewalDay: Int {
-        didSet { UserDefaults.standard.set(geminiRenewalDay, forKey: "agqGeminiRenewalDay") }
+    @Published var gemini1RenewalDay: Int {
+        didSet { UserDefaults.standard.set(gemini1RenewalDay, forKey: "agqGemini1RenewalDay") }
     }
-    @Published var geminiPlanName: String {
-        didSet { UserDefaults.standard.set(geminiPlanName, forKey: "agqGeminiPlanName") }
+    @Published var gemini1PlanName: String {
+        didSet { UserDefaults.standard.set(gemini1PlanName, forKey: "agqGemini1PlanName") }
+    }
+    @Published var gemini2RenewalDay: Int {
+        didSet { UserDefaults.standard.set(gemini2RenewalDay, forKey: "agqGemini2RenewalDay") }
+    }
+    @Published var gemini2PlanName: String {
+        didSet { UserDefaults.standard.set(gemini2PlanName, forKey: "agqGemini2PlanName") }
     }
     @Published var isPinned: Bool {
         didSet { UserDefaults.standard.set(isPinned, forKey: "agqIsPinned") }
@@ -90,9 +96,12 @@ final class QuotaWidgetState: ObservableObject {
         let savedGptDay = UserDefaults.standard.integer(forKey: "agqGptRenewalDay")
         self.gptRenewalDay = (1...31).contains(savedGptDay) ? savedGptDay : 29
         self.gptPlanName = UserDefaults.standard.string(forKey: "agqGptPlanName") ?? "GPT Plus"
-        let savedGemDay = UserDefaults.standard.integer(forKey: "agqGeminiRenewalDay")
-        self.geminiRenewalDay = (1...31).contains(savedGemDay) ? savedGemDay : 9
-        self.geminiPlanName = UserDefaults.standard.string(forKey: "agqGeminiPlanName") ?? "Gemini"
+        let savedGem1Day = UserDefaults.standard.integer(forKey: "agqGemini1RenewalDay")
+        self.gemini1RenewalDay = (1...31).contains(savedGem1Day) ? savedGem1Day : 26
+        self.gemini1PlanName = UserDefaults.standard.string(forKey: "agqGemini1PlanName") ?? "Gemini (tumyen)"
+        let savedGem2Day = UserDefaults.standard.integer(forKey: "agqGemini2RenewalDay")
+        self.gemini2RenewalDay = (1...31).contains(savedGem2Day) ? savedGem2Day : 9
+        self.gemini2PlanName = UserDefaults.standard.string(forKey: "agqGemini2PlanName") ?? "Gemini (kanzaicoat)"
         self.isPinned = UserDefaults.standard.object(forKey: "agqIsPinned") as? Bool ?? false
 
         clockTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -107,11 +116,12 @@ final class QuotaWidgetState: ObservableObject {
         }
     }
 
-    func nextRenewalDate(forDay day: Int) -> Date {
+    func nextRenewalDate(forDay day: Int, afterSignupDate: Date? = nil) -> Date {
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: now)
-        let comps = cal.dateComponents([.year, .month], from: todayStart)
-        guard let year = comps.year, let month = comps.month else { return todayStart }
+        let minStart = max(todayStart, afterSignupDate.map { cal.startOfDay(for: $0) } ?? todayStart)
+        let comps = cal.dateComponents([.year, .month], from: minStart)
+        guard let year = comps.year, let month = comps.month else { return minStart }
 
         func dateFor(year y: Int, month m: Int) -> Date? {
             var dc = DateComponents()
@@ -124,30 +134,30 @@ final class QuotaWidgetState: ObservableObject {
             return cal.date(from: dc)
         }
 
-        if let candidate = dateFor(year: year, month: month), candidate >= todayStart {
+        if let candidate = dateFor(year: year, month: month), candidate >= minStart {
             return candidate
         }
         let nextMonth = month == 12 ? 1 : month + 1
         let nextYear = month == 12 ? year + 1 : year
-        return dateFor(year: nextYear, month: nextMonth) ?? todayStart
+        return dateFor(year: nextYear, month: nextMonth) ?? minStart
     }
 
-    func daysUntilRenewal(forDay day: Int) -> Int {
+    func daysUntilRenewal(forDay day: Int, afterSignupDate: Date? = nil) -> Int {
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: now)
-        let targetStart = cal.startOfDay(for: nextRenewalDate(forDay: day))
+        let targetStart = cal.startOfDay(for: nextRenewalDate(forDay: day, afterSignupDate: afterSignupDate))
         return cal.dateComponents([.day], from: todayStart, to: targetStart).day ?? 0
     }
 
-    func renewalDateFormatted(forDay day: Int) -> String {
+    func renewalDateFormatted(forDay day: Int, afterSignupDate: Date? = nil) -> String {
         let df = DateFormatter()
         df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "EEE, d MMM"
-        return df.string(from: nextRenewalDate(forDay: day))
+        return df.string(from: nextRenewalDate(forDay: day, afterSignupDate: afterSignupDate))
     }
 
-    func renewalCountdownText(forDay day: Int) -> String {
-        let days = daysUntilRenewal(forDay: day)
+    func renewalCountdownText(forDay day: Int, afterSignupDate: Date? = nil) -> String {
+        let days = daysUntilRenewal(forDay: day, afterSignupDate: afterSignupDate)
         if days <= 0 { return "วันนี้!" }
         return "อีก \(days) วัน"
     }
@@ -279,6 +289,7 @@ struct RenewalPillButton: View {
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundColor(.white.opacity(0.95))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
 
                 Spacer(minLength: 4)
 
@@ -307,8 +318,11 @@ struct UnifiedQuotaWidgetView: View {
     let onTogglePin: () -> Void
     let onEditClaudeRenewal: () -> Void
     let onEditGptRenewal: () -> Void
-    let onEditGeminiRenewal: () -> Void
+    let onEditGemini1Renewal: () -> Void
+    let onEditGemini2Renewal: () -> Void
     let onOpenMenu: () -> Void
+
+    private let kanzaicoatStartDate = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 10))
 
     private let columns = [
         GridItem(.flexible(), spacing: 8),
@@ -375,7 +389,7 @@ struct UnifiedQuotaWidgetView: View {
                 }
             }
 
-            // Renewal Reminder Bars (Claude, GPT & Gemini)
+            // Renewal Reminder Bars (Claude, GPT & Gemini x2)
             VStack(spacing: 5) {
                 RenewalPillButton(
                     icon: "🟠",
@@ -395,11 +409,19 @@ struct UnifiedQuotaWidgetView: View {
                 )
                 RenewalPillButton(
                     icon: "🔵",
-                    label: state.geminiPlanName,
-                    dateText: state.renewalDateFormatted(forDay: state.geminiRenewalDay),
-                    countdownText: state.renewalCountdownText(forDay: state.geminiRenewalDay),
-                    isUrgent: state.daysUntilRenewal(forDay: state.geminiRenewalDay) <= 3,
-                    action: onEditGeminiRenewal
+                    label: state.gemini1PlanName,
+                    dateText: state.renewalDateFormatted(forDay: state.gemini1RenewalDay),
+                    countdownText: state.renewalCountdownText(forDay: state.gemini1RenewalDay),
+                    isUrgent: state.daysUntilRenewal(forDay: state.gemini1RenewalDay) <= 3,
+                    action: onEditGemini1Renewal
+                )
+                RenewalPillButton(
+                    icon: "🔵",
+                    label: state.gemini2PlanName,
+                    dateText: state.renewalDateFormatted(forDay: state.gemini2RenewalDay, afterSignupDate: kanzaicoatStartDate),
+                    countdownText: state.renewalCountdownText(forDay: state.gemini2RenewalDay, afterSignupDate: kanzaicoatStartDate),
+                    isUrgent: state.daysUntilRenewal(forDay: state.gemini2RenewalDay, afterSignupDate: kanzaicoatStartDate) <= 3,
+                    action: onEditGemini2Renewal
                 )
             }
 
@@ -448,7 +470,7 @@ struct UnifiedQuotaWidgetView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .frame(width: 274)
+        .frame(width: 286)
         .background(
             ZStack {
                 GlassBackground()

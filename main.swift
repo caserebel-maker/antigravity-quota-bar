@@ -111,7 +111,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             onTogglePin: { [weak self] in self?.togglePin() },
             onEditClaudeRenewal: { [weak self] in self?.promptClaudeRenewalSettings() },
             onEditGptRenewal: { [weak self] in self?.promptGptRenewalSettings() },
-            onEditGeminiRenewal: { [weak self] in self?.promptGeminiRenewalSettings() },
+            onEditGemini1Renewal: { [weak self] in self?.promptGemini1RenewalSettings() },
+            onEditGemini2Renewal: { [weak self] in self?.promptGemini2RenewalSettings() },
             onOpenMenu: { [weak self] in self?.showContextMenuFromPanel() }
         )
         hostingView = NSHostingView(rootView: rootView)
@@ -216,9 +217,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         renewGptItem.target = self
         menu.addItem(renewGptItem)
 
-        let renewGeminiItem = NSMenuItem(title: "🔵 ตั้งค่าวันต่ออายุ Gemini (วันที่ \(widgetState.geminiRenewalDay))...", action: #selector(promptGeminiRenewalSettings), keyEquivalent: "")
-        renewGeminiItem.target = self
-        menu.addItem(renewGeminiItem)
+        let renewGemini1Item = NSMenuItem(title: "🔵 ตั้งค่าวันต่ออายุ Gemini (tumyen วันที่ \(widgetState.gemini1RenewalDay))...", action: #selector(promptGemini1RenewalSettings), keyEquivalent: "")
+        renewGemini1Item.target = self
+        menu.addItem(renewGemini1Item)
+
+        let renewGemini2Item = NSMenuItem(title: "🔵 ตั้งค่าวันต่ออายุ Gemini (kanzaicoat วันที่ \(widgetState.gemini2RenewalDay))...", action: #selector(promptGemini2RenewalSettings), keyEquivalent: "")
+        renewGemini2Item.target = self
+        menu.addItem(renewGemini2Item)
 
         let themeItem = NSMenuItem(title: "🎨 เปลี่ยนธีมสี (\(widgetState.theme.rawValue))", action: #selector(cycleThemeAction), keyEquivalent: "")
         themeItem.target = self
@@ -271,14 +276,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func promptGeminiRenewalSettings() {
+    @objc func promptGemini1RenewalSettings() {
         promptRenewalEditor(
-            title: "ตั้งค่าเตือนวันต่ออายุ (Gemini)",
-            currentPlan: widgetState.geminiPlanName,
-            currentDay: widgetState.geminiRenewalDay
+            title: "ตั้งค่าเตือนวันต่ออายุ Gemini (tumyen@gmail)",
+            currentPlan: widgetState.gemini1PlanName,
+            currentDay: widgetState.gemini1RenewalDay
         ) { [weak self] plan, day in
-            self?.widgetState.geminiPlanName = plan
-            self?.widgetState.geminiRenewalDay = day
+            self?.widgetState.gemini1PlanName = plan
+            self?.widgetState.gemini1RenewalDay = day
+        }
+    }
+
+    @objc func promptGemini2RenewalSettings() {
+        promptRenewalEditor(
+            title: "ตั้งค่าเตือนวันต่ออายุ Gemini (kanzaicoat@gmail)",
+            currentPlan: widgetState.gemini2PlanName,
+            currentDay: widgetState.gemini2RenewalDay
+        ) { [weak self] plan, day in
+            self?.widgetState.gemini2PlanName = plan
+            self?.widgetState.gemini2RenewalDay = day
         }
     }
 
