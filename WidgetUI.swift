@@ -69,6 +69,12 @@ final class QuotaWidgetState: ObservableObject {
     @Published var gptPlanName: String {
         didSet { UserDefaults.standard.set(gptPlanName, forKey: "agqGptPlanName") }
     }
+    @Published var geminiRenewalDay: Int {
+        didSet { UserDefaults.standard.set(geminiRenewalDay, forKey: "agqGeminiRenewalDay") }
+    }
+    @Published var geminiPlanName: String {
+        didSet { UserDefaults.standard.set(geminiPlanName, forKey: "agqGeminiPlanName") }
+    }
     @Published var isPinned: Bool {
         didSet { UserDefaults.standard.set(isPinned, forKey: "agqIsPinned") }
     }
@@ -84,6 +90,9 @@ final class QuotaWidgetState: ObservableObject {
         let savedGptDay = UserDefaults.standard.integer(forKey: "agqGptRenewalDay")
         self.gptRenewalDay = (1...31).contains(savedGptDay) ? savedGptDay : 29
         self.gptPlanName = UserDefaults.standard.string(forKey: "agqGptPlanName") ?? "GPT Plus"
+        let savedGemDay = UserDefaults.standard.integer(forKey: "agqGeminiRenewalDay")
+        self.geminiRenewalDay = (1...31).contains(savedGemDay) ? savedGemDay : 9
+        self.geminiPlanName = UserDefaults.standard.string(forKey: "agqGeminiPlanName") ?? "Gemini"
         self.isPinned = UserDefaults.standard.object(forKey: "agqIsPinned") as? Bool ?? false
 
         clockTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -298,6 +307,7 @@ struct UnifiedQuotaWidgetView: View {
     let onTogglePin: () -> Void
     let onEditClaudeRenewal: () -> Void
     let onEditGptRenewal: () -> Void
+    let onEditGeminiRenewal: () -> Void
     let onOpenMenu: () -> Void
 
     private let columns = [
@@ -365,7 +375,7 @@ struct UnifiedQuotaWidgetView: View {
                 }
             }
 
-            // Renewal Reminder Bars (Claude & GPT)
+            // Renewal Reminder Bars (Claude, GPT & Gemini)
             VStack(spacing: 5) {
                 RenewalPillButton(
                     icon: "🟠",
@@ -382,6 +392,14 @@ struct UnifiedQuotaWidgetView: View {
                     countdownText: state.renewalCountdownText(forDay: state.gptRenewalDay),
                     isUrgent: state.daysUntilRenewal(forDay: state.gptRenewalDay) <= 3,
                     action: onEditGptRenewal
+                )
+                RenewalPillButton(
+                    icon: "🔵",
+                    label: state.geminiPlanName,
+                    dateText: state.renewalDateFormatted(forDay: state.geminiRenewalDay),
+                    countdownText: state.renewalCountdownText(forDay: state.geminiRenewalDay),
+                    isUrgent: state.daysUntilRenewal(forDay: state.geminiRenewalDay) <= 3,
+                    action: onEditGeminiRenewal
                 )
             }
 
