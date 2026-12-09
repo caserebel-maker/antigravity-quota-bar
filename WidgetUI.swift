@@ -81,6 +81,12 @@ final class QuotaWidgetState: ObservableObject {
     @Published var gemini2PlanName: String {
         didSet { UserDefaults.standard.set(gemini2PlanName, forKey: "agqGemini2PlanName") }
     }
+    @Published var grokRenewalDay: Int {
+        didSet { UserDefaults.standard.set(grokRenewalDay, forKey: "agqGrokRenewalDay") }
+    }
+    @Published var grokPlanName: String {
+        didSet { UserDefaults.standard.set(grokPlanName, forKey: "agqGrokPlanName") }
+    }
     @Published var isPinned: Bool {
         didSet { UserDefaults.standard.set(isPinned, forKey: "agqIsPinned") }
     }
@@ -102,6 +108,9 @@ final class QuotaWidgetState: ObservableObject {
         let savedGem2Day = UserDefaults.standard.integer(forKey: "agqGemini2RenewalDay")
         self.gemini2RenewalDay = (1...31).contains(savedGem2Day) ? savedGem2Day : 9
         self.gemini2PlanName = UserDefaults.standard.string(forKey: "agqGemini2PlanName") ?? "Gemini (kanzaicoat)"
+        let savedGrokDay = UserDefaults.standard.integer(forKey: "agqGrokRenewalDay")
+        self.grokRenewalDay = (1...31).contains(savedGrokDay) ? savedGrokDay : 4
+        self.grokPlanName = UserDefaults.standard.string(forKey: "agqGrokPlanName") ?? "Grok"
         self.isPinned = UserDefaults.standard.object(forKey: "agqIsPinned") as? Bool ?? false
 
         clockTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -320,6 +329,7 @@ struct UnifiedQuotaWidgetView: View {
     let onEditGptRenewal: () -> Void
     let onEditGemini1Renewal: () -> Void
     let onEditGemini2Renewal: () -> Void
+    let onEditGrokRenewal: () -> Void
     let onOpenMenu: () -> Void
 
     private let kanzaicoatStartDate = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 10))
@@ -422,6 +432,14 @@ struct UnifiedQuotaWidgetView: View {
                     countdownText: state.renewalCountdownText(forDay: state.gemini2RenewalDay, afterSignupDate: kanzaicoatStartDate),
                     isUrgent: state.daysUntilRenewal(forDay: state.gemini2RenewalDay, afterSignupDate: kanzaicoatStartDate) <= 3,
                     action: onEditGemini2Renewal
+                )
+                RenewalPillButton(
+                    icon: "🩷",
+                    label: state.grokPlanName,
+                    dateText: state.renewalDateFormatted(forDay: state.grokRenewalDay),
+                    countdownText: state.renewalCountdownText(forDay: state.grokRenewalDay),
+                    isUrgent: state.daysUntilRenewal(forDay: state.grokRenewalDay) <= 3,
+                    action: onEditGrokRenewal
                 )
             }
 

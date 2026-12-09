@@ -113,6 +113,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             onEditGptRenewal: { [weak self] in self?.promptGptRenewalSettings() },
             onEditGemini1Renewal: { [weak self] in self?.promptGemini1RenewalSettings() },
             onEditGemini2Renewal: { [weak self] in self?.promptGemini2RenewalSettings() },
+            onEditGrokRenewal: { [weak self] in self?.promptGrokRenewalSettings() },
             onOpenMenu: { [weak self] in self?.showContextMenuFromPanel() }
         )
         hostingView = NSHostingView(rootView: rootView)
@@ -225,6 +226,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         renewGemini2Item.target = self
         menu.addItem(renewGemini2Item)
 
+        let renewGrokItem = NSMenuItem(title: "🩷 ตั้งค่าวันต่ออายุ Grok (วันที่ \(widgetState.grokRenewalDay))...", action: #selector(promptGrokRenewalSettings), keyEquivalent: "")
+        renewGrokItem.target = self
+        menu.addItem(renewGrokItem)
+
         let themeItem = NSMenuItem(title: "🎨 เปลี่ยนธีมสี (\(widgetState.theme.rawValue))", action: #selector(cycleThemeAction), keyEquivalent: "")
         themeItem.target = self
         menu.addItem(themeItem)
@@ -295,6 +300,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] plan, day in
             self?.widgetState.gemini2PlanName = plan
             self?.widgetState.gemini2RenewalDay = day
+        }
+    }
+
+    @objc func promptGrokRenewalSettings() {
+        promptRenewalEditor(
+            title: "ตั้งค่าเตือนวันต่ออายุ (Grok)",
+            currentPlan: widgetState.grokPlanName,
+            currentDay: widgetState.grokRenewalDay
+        ) { [weak self] plan, day in
+            self?.widgetState.grokPlanName = plan
+            self?.widgetState.grokRenewalDay = day
         }
     }
 
